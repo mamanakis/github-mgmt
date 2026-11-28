@@ -1,3 +1,22 @@
+# Local secrets & env files (prevent accidental commits)
+.env
+.env.*
+*.pem
+*.key
+*.age
+secrets.*
+
+# Logs & temp files
+*.log
+*.tmp
+
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
 # Local .terraform directories
 .terraform/
 
