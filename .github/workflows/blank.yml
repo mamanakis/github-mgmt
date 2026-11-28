@@ -1,0 +1,63 @@
+name: "Sync Shared Secrets"
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview target repos without modifying secrets"
+        type: boolean
+        default: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync Docker Hub secrets to target repos
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TARGET_REPOS: ${{ vars.TARGET_REPOS }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          for var in GH_TOKEN DOCKERHUB_USERNAME DOCKERHUB_TOKEN TARGET_REPOS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required hub secret or variable: $var"
+              exit 1
+            fi
+          done
+
+          {
+            echo "## Secret Sync Report"
+            echo "| Repository | Status |"
+            echo "| :--- | :---: |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          failed=0
+
+          while IFS= read -r line || [ -n "$line" ]; do
+            # Strip comments and whitespace
+            repo="${line%%#*}"
+            repo="$(echo "$repo" | xargs)"
+            [ -z "$repo" ] && continue
+
+            if [ "$DRY_RUN" == "true" ]; then
+              echo "DRY RUN: would sync to $repo"
+              echo "| \`$repo\` | 🟡 Dry Run |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            echo "Syncing secrets to $repo..."
+            if gh secret set DOCKERHUB_USERNAME --repo "$repo" --body "$DOCKERHUB_USERNAME" \
+              && gh secret set DOCKERHUB_TOKEN --repo "$repo" --body "$DOCKERHUB_TOKEN"; then
+              echo "| \`$repo\` | ✅ Synced |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error title=Sync Failed::Could not update secrets on $repo"
+              echo "| \`$repo\` | ❌ Failed |" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done <<< "$TARGET_REPOS"
+
+          exit "$failed"
